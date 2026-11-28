@@ -42,6 +42,14 @@ type Config struct {
 	// Layanan sesi WhatsApp Web (mode QR), dijalankan terpisah. Kosong = mode QR belum tersedia.
 	QRServiceURL   string
 	QRServiceToken string // dipakai layanan QR untuk memanggil /internal/qr/*, dan sebaliknya
+
+	// SMTP untuk OTP verifikasi email setelah register. Kosong = email tidak dikirim (dev/test).
+	SMTPHost     string
+	SMTPPort     string
+	SMTPUsername string
+	SMTPPass     string
+	SMTPFrom     string
+	SMTPSecure   bool // true = port 465 implicit TLS, false = STARTTLS (587)
 }
 
 // LoadDotEnv mengisi variabel dari file .env sederhana tanpa menimpa environment yang sudah ada.
@@ -84,6 +92,12 @@ func Load(needGraph bool) (*Config, error) {
 		CookieDomain:    os.Getenv("COOKIE_DOMAIN"),
 		QRServiceURL:    strings.TrimRight(os.Getenv("QR_SERVICE_URL"), "/"),
 		QRServiceToken:  os.Getenv("QR_SERVICE_TOKEN"),
+		SMTPHost:        os.Getenv("SMTP_HOST"),
+		SMTPPort:        env("SMTP_PORT", "587"),
+		SMTPUsername:    os.Getenv("SMTP_USERNAME"),
+		SMTPPass:        os.Getenv("SMTP_PASS"),
+		SMTPFrom:        env("SMTP_FROM", os.Getenv("SMTP_USERNAME")),
+		SMTPSecure:      os.Getenv("SMTP_SECURE") == "true",
 	}
 	for _, o := range strings.Split(env("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:5174,http://localhost:5175"), ",") {
 		if o = strings.TrimSpace(o); o != "" {

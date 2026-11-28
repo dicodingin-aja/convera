@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import { login, register } from './services/auth.js';
 import { appConfig } from './services/config.js';
+import OtpPage from './OtpPage.jsx';
 
 const field = { width: '100%', height: 44, padding: '0 12px', border: '1px solid var(--border)', borderRadius: 10, background: 'var(--input)', color: 'var(--text)', fontFamily: 'inherit', fontSize: 14, outline: 'none', boxSizing: 'border-box' };
 
 export default function LoginPage({ themeStyle, onLogin }) {
   const read = (k) => { try { return sessionStorage.getItem(k) || ''; } catch { return ''; } };
   const [info] = useState(() => read('convera:notice'));
-  // login | register (register hanya di mode backend)
+  // 'login' | 'register' | 'otp'
   const [mode, setMode] = useState('login');
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
@@ -17,15 +18,41 @@ export default function LoginPage({ themeStyle, onLogin }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [showPw, setShowPw] = useState(false);
+  // Sesi pending menunggu OTP: { session, email }
+  const [pendingSession, setPendingSession] = useState(null);
 
   const submit = async (event) => {
     event.preventDefault();
     setBusy(true);
     setError('');
     try {
-      onLogin(mode === 'register' ? await register({ name, username, email, phone, password }) : await login(username, password));
-    } catch (e) { setError(e.message || 'Login gagal'); setBusy(false); }
+      if (mode === 'register') {
+        const { session, otpRequired } = await register({ name, username, email, phone, password });
+        if (otpRequired) {
+          setPendingSession({ session, email });
+          setMode('otp');
+        } else {
+          onLogin(session);
+        }
+      } else {
+        onLogin(await login(username, password));
+      }
+    } catch (e) {
+      setError(e.message || 'Gagal');
+      setBusy(false);
+    }
   };
+
+  if (mode === 'otp') {
+    return (
+      <OtpPage
+        themeStyle={themeStyle}
+        email={pendingSession?.email || email}
+        onVerified={() => onLogin({ ...pendingSession?.session, pending: false })}
+        onBack={() => { setMode('register'); setError(''); setBusy(false); }}
+      />
+    );
+  }
 
   return (
     <div style={{ ...themeStyle, minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, background: 'var(--bg)', color: 'var(--text)' }}>

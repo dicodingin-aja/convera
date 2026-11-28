@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"regexp"
 	"strings"
@@ -84,7 +85,8 @@ func (s *Server) register(c *gin.Context) {
 		return
 	}
 	var id string
-	err = s.DB.QueryRow(c, `INSERT INTO users (username, email, password_hash, name, phone) VALUES ($1,$2,$3,$4,$5) RETURNING id::text`,
+	// Status awal 'pending': akun belum aktif sampai OTP diverifikasi.
+	err = s.DB.QueryRow(c, `INSERT INTO users (username, email, password_hash, name, phone, status) VALUES ($1,$2,$3,$4,$5,'pending') RETURNING id::text`,
 		in.Username, in.Email, string(hash), in.Name, phone).Scan(&id)
 	if isUnique(err) {
 		var pe *pgconn.PgError
@@ -98,7 +100,16 @@ func (s *Server) register(c *gin.Context) {
 		serverError(c, err)
 		return
 	}
-	s.startSession(c, id, http.StatusCreated, in.Username, in.Email, in.Name, phone)
+
+	// Kirim OTP ke email. Bila SMTP tidak dikonfigurasi, OTP tetap dibuat di DB
+	// (bisa diverifikasi lewat log atau tools dev) namun email tidak dikirim.
+	if err := s.sendOTP(c, id, in.Email, in.Name); err != nil {
+		// Log error SMTP tapi jangan gagalkan register; user masih bisa kirim ulang.
+		log.Printf("sendOTP error untuk user %s: %v", id, err)
+	}
+
+	// Buat sesi "pending": sesi ada agar /auth/otp/verify bisa dipakai, tapi akun belum aktif.
+	s.startPendingSession(c, id, http.StatusCreated, in.Username, in.Email, in.Name, phone)
 }
 
 func (s *Server) login(c *gin.Context) {
@@ -156,6 +167,59 @@ func (s *Server) startSession(c *gin.Context, userID string, status int, usernam
 	c.SetCookie(sessionCookie, token, max, "/", s.Cfg.CookieDomain, s.Cfg.CookieSecure, true) // httpOnly
 	c.SetCookie(csrfCookie, csrf, max, "/", s.Cfg.CookieDomain, s.Cfg.CookieSecure, false)    // dibaca JS untuk X-CSRF-Token
 	okStatus(c, status, gin.H{"user": gin.H{"id": userID, "username": username, "email": email, "name": name, "phone": phone}, "csrf_token": csrf})
+}
+
+// startPendingSession membuat sesi untuk akun yang berstatus 'pending' (belum verifikasi OTP).
+// Response menyertakan otp_required: true agar frontend tahu harus tampilkan halaman OTP.
+func (s *Server) startPendingSession(c *gin.Context, userID string, status int, username, email, name, phone string) {
+	token, err1 := secure.RandomToken(32)
+	csrf, err2 := secure.RandomToken(16)
+	if err1 != nil || err2 != nil {
+		serverError(c, errors.Join(err1, err2))
+		return
+	}
+	_, err := s.DB.Exec(c, `INSERT INTO sessions (user_id, token_hash, expires_at, ip, user_agent)
+		VALUES ($1,$2,$3,NULLIF($4,'')::inet,NULLIF($5,''))`,
+		userID, secure.HashToken(token), time.Now().Add(sessionTTL), c.ClientIP(), c.Request.UserAgent())
+	if err != nil {
+		serverError(c, err)
+		return
+	}
+	max := int(sessionTTL.Seconds())
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(sessionCookie, token, max, "/", s.Cfg.CookieDomain, s.Cfg.CookieSecure, true)
+	c.SetCookie(csrfCookie, csrf, max, "/", s.Cfg.CookieDomain, s.Cfg.CookieSecure, false)
+	okStatus(c, status, gin.H{
+		"user":         gin.H{"id": userID, "username": username, "email": email, "name": name, "phone": phone},
+		"csrf_token":   csrf,
+		"otp_required": true,
+	})
+}
+
+// requirePendingOrUser: middleware untuk endpoint OTP.
+// Menerima sesi dengan status 'pending' (baru daftar, belum verifikasi) atau 'active'.
+func (s *Server) requirePendingOrUser() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		t, err := c.Cookie(sessionCookie)
+		if err != nil || t == "" {
+			fail(c, http.StatusUnauthorized, "unauthenticated", "Silakan daftar terlebih dahulu.")
+			return
+		}
+		var userID string
+		err = s.DB.QueryRow(c, `
+SELECT u.id::text FROM sessions s JOIN users u ON u.id = s.user_id
+WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
+  AND u.deleted_at IS NULL AND u.status IN ('pending', 'active')`, secure.HashToken(t)).Scan(&userID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			fail(c, http.StatusUnauthorized, "unauthenticated", "Sesi tidak valid.")
+			return
+		} else if err != nil {
+			serverError(c, err)
+			return
+		}
+		c.Set("user_id", userID)
+		c.Next()
+	}
 }
 
 func (s *Server) logout(c *gin.Context) {

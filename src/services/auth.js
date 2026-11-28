@@ -30,7 +30,8 @@ export async function login(username, password) {
   return session;
 }
 
-// Daftar akun baru (hanya mode backend). Server langsung membuat sesi login.
+// Daftar akun baru (hanya mode backend). Server mengirim OTP ke email; sesi dibuat dengan status pending.
+// Mengembalikan { session, otpRequired: true } agar caller bisa menampilkan halaman OTP.
 export async function register({ name, username, email, phone, password }) {
   name = String(name || '').trim();
   username = String(username || '').trim().toLowerCase();
@@ -43,15 +44,35 @@ export async function register({ name, username, email, phone, password }) {
   if (String(password).length < 8) throw new Error('Password minimal 8 karakter');
   const res = await requestJson(ENDPOINTS.register, { method: 'POST', body: JSON.stringify({ name, username, email, phone, password }) });
   const user = res?.data?.user || res?.user || {};
+  const otpRequired = !!(res?.data?.otp_required);
   const session = {
     username: user.username || username,
     email: user.email || email,
     name: user.name || name,
-    phone: user.phone || normPhone(phone),
+    phone: user.phone || phone,
     at: new Date().toISOString(),
+    pending: otpRequired, // tandai sesi belum aktif
   };
   try { localStorage.setItem(KEY, JSON.stringify(session)); } catch {}
-  return session;
+  return { session, otpRequired };
+}
+
+// Kirim kode OTP yang dimasukkan user ke server untuk diverifikasi.
+export async function verifyOtp(code) {
+  const res = await requestJson('/api/v1/auth/otp/verify', { method: 'POST', body: JSON.stringify({ code }) });
+  if (res?.data?.verified) {
+    // Tandai sesi sudah aktif di localStorage.
+    try {
+      const stored = JSON.parse(localStorage.getItem(KEY));
+      if (stored) { stored.pending = false; localStorage.setItem(KEY, JSON.stringify(stored)); }
+    } catch {}
+  }
+  return res;
+}
+
+// Minta server kirim ulang OTP (ada rate-limit: 3x/3 menit).
+export async function resendOtp() {
+  return requestJson('/api/v1/auth/otp/resend', { method: 'POST' });
 }
 
 // Sesi dukungan: admin Convera membantu customer. Kode sekali pakai dari Convera Admin ditukar jadi sesi terbatas.

@@ -12,6 +12,7 @@ import (
 	"github.com/dicodingin-aja/convera/backend/internal/ads"
 	"github.com/dicodingin-aja/convera/backend/internal/config"
 	"github.com/dicodingin-aja/convera/backend/internal/core"
+	"github.com/dicodingin-aja/convera/backend/internal/mailer"
 	"github.com/dicodingin-aja/convera/backend/internal/meta"
 	"github.com/dicodingin-aja/convera/backend/internal/secure"
 	"github.com/dicodingin-aja/convera/backend/internal/upload"
@@ -27,6 +28,7 @@ type Server struct {
 	Meta   *meta.Client
 	Files  *upload.Store
 	Syncer *ads.Syncer
+	Mailer *mailer.Mailer
 
 	limMu    sync.Mutex
 	limiters map[string]*rate.Limiter
@@ -35,6 +37,7 @@ type Server struct {
 func New(cfg *config.Config, db *pgxpool.Pool, box *secure.Box) *Server {
 	return &Server{
 		Cfg: cfg, DB: db, Box: box,
+		Mailer:   mailer.NewFromConfig(cfg),
 		Meta:     &meta.Client{BaseURL: cfg.GraphBaseURL, Version: cfg.GraphAPIVersion},
 		Files:    &upload.Store{Dir: cfg.UploadDir},
 		Syncer:   &ads.Syncer{DB: db, Box: box, Client: &ads.Client{BaseURL: cfg.GraphBaseURL, Version: cfg.GraphAPIVersion}},
@@ -82,6 +85,12 @@ func (s *Server) Router() *gin.Engine {
 	api.POST("/auth/support-login", s.rateLimitIP(10), s.supportLogin)
 	api.POST("/auth/register", s.rateLimitIP(5), s.register)
 	api.POST("/auth/login", s.rateLimitIP(10), s.login)
+
+	// OTP: endpoint publik (tidak butuh sesi penuh) untuk verifikasi dan kirim ulang.
+	// requirePending memastikan cookie sesi ada dan akun berstatus 'pending'.
+	otpGroup := api.Group("/auth/otp", s.requirePendingOrUser(), s.csrf())
+	otpGroup.POST("/verify", s.verifyOTP)
+	otpGroup.POST("/resend", s.resendOTP)
 
 	authed := api.Group("", s.requireUser(), s.supportGuard(), s.csrf())
 	authed.POST("/auth/logout", s.logout)
