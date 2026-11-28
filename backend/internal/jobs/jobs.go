@@ -231,6 +231,7 @@ func Retention(ctx context.Context, db *pgxpool.Pool) (map[string]int64, error) 
 		{"notifications", `DELETE FROM notifications WHERE read_at IS NOT NULL AND created_at < now() - interval '180 days'`, nil},
 		{"reminder_log", `DELETE FROM reminder_log WHERE sent_at < now() - interval '1 year'`, nil},
 		{"support_access_codes", `DELETE FROM support_access_codes WHERE expires_at < now() - interval '7 days'`, nil},
+		{"pending_registrations", `DELETE FROM pending_registrations WHERE created_at < now() - interval '1 day'`, nil},
 	}
 	for _, s := range steps {
 		tag, err := db.Exec(ctx, s.sql, s.args...)

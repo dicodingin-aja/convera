@@ -48,6 +48,13 @@ services:
       APP_URL: https://${APP_DOMAIN}
       QR_SERVICE_URL: http://waqr:8090
       QR_SERVICE_TOKEN: ${QR_SERVICE_TOKEN:?isi QR_SERVICE_TOKEN di deploy/.env (min. 16 karakter acak)}
+      # Email kode OTP pendaftaran (isi di deploy/.env)
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
     depends_on:
       migrate: { condition: service_completed_successfully }
 
@@ -57,7 +64,7 @@ services:
     entrypoint: ["/app/admin"]
     restart: unless-stopped
     volumes:
-      - uploads:/data/uploads:ro
+      - uploads:/data/uploads   # admin ikut menulis: hapus akun juga menghapus berkas bukti transfernya
     environment:
       <<: *backend-env
       ADMIN_ADDR: ":8081"

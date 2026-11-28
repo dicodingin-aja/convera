@@ -63,6 +63,11 @@ func (s *Server) Router() *gin.Engine {
 	a.POST("/customers/:id/support-access", s.requireSuper(), s.supportAccess)
 	a.POST("/customers/:id/reset-password", s.requireSuper(), s.resetCustomerPassword)
 
+	a.GET("/users", s.listUsers)
+	a.POST("/users/:id/delete", s.requireSuper(), s.deleteUser)
+	a.GET("/banned-emails", s.listBannedEmails)
+	a.DELETE("/banned-emails/:id", s.requireSuper(), s.unbanEmail)
+
 	a.GET("/events", s.listEvents)
 	a.GET("/events/:id", s.getEvent)
 	a.POST("/events/:id/retry", s.retryEvent)

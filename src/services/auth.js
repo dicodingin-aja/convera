@@ -30,7 +30,7 @@ export async function login(username, password) {
   return session;
 }
 
-// Daftar akun baru (hanya mode backend). Server mengirim OTP ke email; sesi dibuat dengan status pending.
+// Daftar akun baru (hanya mode backend). Server hanya mengirim OTP ke email; akun belum dibuat.
 // Mengembalikan { session, otpRequired: true } agar caller bisa menampilkan halaman OTP.
 export async function register({ name, username, email, phone, password }) {
   name = String(name || '').trim();
@@ -51,21 +51,18 @@ export async function register({ name, username, email, phone, password }) {
     name: user.name || name,
     phone: user.phone || phone,
     at: new Date().toISOString(),
-    pending: otpRequired, // tandai sesi belum aktif
   };
-  try { localStorage.setItem(KEY, JSON.stringify(session)); } catch {}
+  // Belum disimpan ke localStorage: akunnya belum ada sampai kode diverifikasi.
   return { session, otpRequired };
 }
 
-// Kirim kode OTP yang dimasukkan user ke server untuk diverifikasi.
+// Kirim kode OTP ke server. Kode benar -> akun dibuat, sesi login dimulai dan disimpan.
 export async function verifyOtp(code) {
   const res = await requestJson('/api/v1/auth/otp/verify', { method: 'POST', body: JSON.stringify({ code }) });
-  if (res?.data?.verified) {
-    // Tandai sesi sudah aktif di localStorage.
-    try {
-      const stored = JSON.parse(localStorage.getItem(KEY));
-      if (stored) { stored.pending = false; localStorage.setItem(KEY, JSON.stringify(stored)); }
-    } catch {}
+  const user = res?.data?.user;
+  if (user) {
+    const session = { username: user.username, email: user.email || '', name: user.name || user.username, phone: user.phone || '', at: new Date().toISOString() };
+    try { localStorage.setItem(KEY, JSON.stringify(session)); } catch {}
   }
   return res;
 }

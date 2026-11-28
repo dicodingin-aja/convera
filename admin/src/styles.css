@@ -53,6 +53,7 @@ h1 { font-size: 22px; font-weight: 600; letter-spacing: -.01em; } h2 { font-size
 .btn.ink { background: var(--ink); color: var(--inkText); }
 .btn.ghost { background: transparent; color: var(--accentText); }
 .btn.soft { background: var(--surface2); }
+.btn.danger { background: #c0392b; color: #fff; }
 .btn.s { height: 34px; padding: 0 14px; font-size: 13px; }
 .btn:disabled { opacity: .4; cursor: not-allowed; }
 .field { position: relative; display: flex; align-items: center; }

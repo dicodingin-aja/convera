@@ -20,6 +20,9 @@ Berjalan sebagai proses terpisah (`go run ./cmd/admin`, port `:8081`) tetapi mem
 | `GET customers.csv` | Ekspor CSV (mengikuti filter/pencarian) |
 | `POST customers/{id}/extend` | Aktifkan/perpanjang manual: `{plan, months (1/3/12), amount, sales_id}` |
 | `POST customers/{id}/stop` | Hentikan langganan |
+| `GET users?q&page` | Semua akun customer terdaftar (juga yang belum punya bisnis) + jumlah bisnis dan pembayaran |
+| `POST users/{id}/delete` | **Hapus akun permanen** (superadmin): `{confirm: <username>, ban, reason}`; lihat bagian di bawah |
+| `GET banned-emails`, `DELETE banned-emails/{id}` | Daftar email yang diblokir; buka blokir (*superadmin*) |
 | `GET events`, `GET customers/{id}/events`, `GET events/{id}`, `POST events/{id}/retry` | Dukungan: event semua customer / satu customer (nomor tersamar, saran perbaikan per kode error), detail dengan payload & respons Meta (pembukaan dicatat), dan kirim ulang event gagal |
 | `POST customers/{id}/support-access` | **Masuk ke dashboard customer** (superadmin, alasan wajib): membuat tautan sekali pakai 90 detik; lihat bagian di bawah |
 | `GET payment-proofs/{id}/file` | Berkas bukti (gambar/PDF) dari penyimpanan privat; tiap pembukaan dicatat di audit log |
@@ -57,6 +60,15 @@ API customer mendapat dua endpoint baca yang diisi dari sini: `GET /api/v1/plans
 ## Reset password customer
 
 - `POST /customers/{id}/reset-password` (superadmin): membuat password sementara untuk pemilik workspace, tampil sekali di respons `{username, temporary_password}`, semua sesi customer dicabut, dicatat di audit log `customer.password_reset`.
+
+## Hapus akun dan blokir email
+
+`POST /users/{id}/delete` (superadmin) tidak bisa dibatalkan.
+
+- **Dihapus:** akun, sesi, semua bisnis miliknya (juga yang sudah ia hapus sendiri), langganan, lead, isi chat, event, aturan, koneksi Meta/WhatsApp/Meta Ads, API key, notifikasi, bukti transfer beserta berkasnya, pendaftaran tertunda, dan log aktivitas customer.
+- **Dipertahankan:** baris `payments` (agar pendapatan dan bagi hasil tidak berubah). Bisnis yang pernah membayar dan akunnya dianonimkan menjadi "Akun dihapus". Catatan tindakan admin tetap ada tetapi rinciannya dikosongkan. Backup database lama masih memuat data sampai kedaluwarsa.
+- **Mode QR:** tautan perangkat WhatsApp diputus dulu lewat layanan `waqr`. Bila layanan itu tidak menjawab, akun **tidak** dihapus (502 `wa_unavailable`).
+- Username dan email bisa dipakai daftar lagi (akun baru mendapat trial lagi). Dengan `ban: true`, email masuk `banned_emails` dan pendaftaran dijawab 403 `email_banned`. Pencocokan memakai alamat persis (huruf besar/kecil diabaikan); alias seperti `nama+x@gmail.com` dianggap email berbeda.
 
 ## Belum ada
 

@@ -27,7 +27,7 @@ LEFT JOIN sales_people sp ON sp.id = sub.sales_id
 CROSS JOIN LATERAL (SELECT ` + effectiveStatus + ` AS status) eff
 WHERE w.deleted_at IS NULL`
 
-const customerCols = `w.id::text AS id, w.slug, w.name, u.name AS owner, w.city, u.phone, u.username::text AS username, u.email::text AS email,
+const customerCols = `w.id::text AS id, u.id::text AS owner_id, w.slug, w.name, u.name AS owner, w.city, u.phone, u.username::text AS username, u.email::text AS email,
   eff.status AS status, p.code AS plan, p.name AS plan_name, p.price_month::float8 AS plan_price,
   CASE WHEN eff.status IN ('active', 'expired', 'stopped') THEN sub.current_period_end END AS until,
   sub.trial_until, sp.name AS sales, u.last_seen_at,

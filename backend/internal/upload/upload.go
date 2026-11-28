@@ -95,6 +95,18 @@ func (s *Store) Open(key string) (*os.File, error) {
 	return os.Open(p)
 }
 
+// Delete menghapus berkas dan melaporkan kegagalannya. Berkas yang memang sudah tidak ada bukan kegagalan.
+func (s *Store) Delete(key string) error {
+	p, err := s.path(key)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 // Remove menghapus berkas (diam bila tidak ada).
 func (s *Store) Remove(key string) {
 	if p, err := s.path(key); err == nil {

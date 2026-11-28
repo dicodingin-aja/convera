@@ -26,7 +26,7 @@ Idempoten lewat `webhook_inbox (provider, message_id)`.
 | `GET/POST /webhook/cloud/:webhook_slug` (alias `/webhooks/whatsapp/:slug`) | signature | Verifikasi (`hub.*`) dan pesan masuk WABA. `X-Hub-Signature-256` dihitung dari **raw body** dengan App Secret workspace |
 | `POST /v1/leads` | Bearer API key | Forward lead dari sistem klien |
 | `POST /v1/events` | Bearer API key | Pemicu konversi (202). Cari lead lewat `ctwa_clid` lalu `phone` |
-| `POST /api/v1/auth/register`, `login`, `logout`; `GET auth/session` | – / sesi | Akun |
+| `POST /api/v1/auth/register`, `otp/verify`, `otp/resend`, `login`, `logout`; `GET auth/session` | – / sesi | Akun |
 | `GET/POST /api/v1/workspaces` | sesi | Workspace pertama -> `trial` (`settings.trial_days`). Berikutnya `expired` (wajib bayar); 409 `unpaid_workspace` bila masih ada workspace yang belum pernah dibayar |
 | `GET /overview?from&to` | sesi | KPI, seri harian, top iklan |
 | `GET /leads`, `GET /leads/:id`, `POST /leads/:id/conversions` | sesi | Lead dan tandai konversi manual |
@@ -118,7 +118,8 @@ Idempoten lewat `webhook_inbox (provider, message_id)`.
 
 | Route | Fungsi |
 |---|---|
-| `POST /auth/register`, `POST /auth/login` | Login `{username, password}`. Register `{name, username, email, phone, password}`, semua wajib: username `^[a-z0-9][a-z0-9._-]{2,29}$`, email valid dan unik (409 `email_taken`), telepon dinormalisasi `62...`, password 8-72 karakter. Email hanya data kontak: tanpa verifikasi dan tanpa kirim email; reset password dilakukan superadmin (ADMIN_API.md) |
+| `POST /auth/register`, `POST /auth/login` | Login `{username, password}`. Register `{name, username, email, phone, password}`, semua wajib: username `^[a-z0-9][a-z0-9._-]{2,29}$`, email valid dan unik (409 `email_taken`), telepon dinormalisasi `62...`, password 8-72 karakter. **Akun belum dibuat:** kode OTP dikirim ke email, jawaban 202 `{user, otp_required: true, csrf_token}` + cookie pendaftaran. 403 `email_banned`, 429 `rate_limited`, 502 `email_failed`. Reset password dilakukan superadmin (ADMIN_API.md) |
+| `POST /auth/otp/verify`, `POST /auth/otp/resend` | Cookie pendaftaran + `X-CSRF-Token`. Verify `{code}` -> akun dibuat dan sesi dimulai (201). Kode berlaku 10 menit, maks. 5 tebakan: 422 `otp_invalid` / `otp_max_attempts` / `otp_expired`, 410 `registration_expired`. Resend mengirim kode baru (pendaftaran berlaku 1 jam) |
 | `POST /auth/refresh`, `GET /auth/csrf` | Memutar token sesi (token lama dicabut); membaca token CSRF |
 | `GET/PATCH /me/profile`, `POST /me/password` | Profil (nama, telepon dinormalisasi 62...), ganti password (sesi lain dicabut) |
 | `GET/PATCH/DELETE /workspaces/{slug}` | Detail, ubah, dan hapus workspace (`{confirm: slug}`) |

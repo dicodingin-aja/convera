@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Av, ErrorNote, Kpi, Loading, Modal, Page, Pill, statusInfo, useApp } from '../ui.jsx';
+import { Av, ErrorNote, Kpi, Loading, Modal, Page, Pill, Tabs, statusInfo, useApp } from '../ui.jsx';
 import { Icon } from '../Icon.jsx';
 import { api, download, qs } from '../api.js';
 import { daysFromNow, fmtDate, fmtShort, lastSeenText, rp } from '../calc.js';
@@ -7,6 +7,7 @@ import { useAction, useData, useDebounced } from '../hooks.js';
 import ActivateModal from '../ActivateModal.jsx';
 import EventDetail, { statusOf as eventStatus } from '../EventDetail.jsx';
 import { EventsPanel, ResetPasswordModal, SupportAccessModal } from '../CustomerSupport.jsx';
+import { AccountsPanel, BannedPanel, DeleteUserModal } from '../Accounts.jsx';
 
 const FILTERS = [['all', 'Semua'], ['online', 'Online'], ['offline', 'Offline'], ['active', 'Berlangganan'], ['expired', 'Tidak berlangganan'], ['trial', 'Trial'], ['pending', 'Menunggu']];
 
@@ -21,7 +22,7 @@ const untilInfo = (c) => {
 };
 
 function Detail({ id, onClose, onChanged }) {
-  const { me } = useApp();
+  const { me, refreshPending } = useApp();
   const q = useData('/customers/' + id);
   const evq = useData(`/customers/${id}/events?per_page=6`);
   const [ext, setExt] = useState(false);
@@ -29,6 +30,7 @@ function Detail({ id, onClose, onChanged }) {
   const [showAll, setShowAll] = useState(false);
   const [support, setSupport] = useState(false);
   const [reset, setReset] = useState(false);
+  const [del, setDel] = useState(false);
   const { busy, error, run } = useAction();
   if (q.loading || q.error || !q.data) return <Modal title="Customer" wide onClose={onClose}><Loading error={q.error} /></Modal>;
   const d = q.data.data;
@@ -98,6 +100,7 @@ function Detail({ id, onClose, onChanged }) {
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           <button className="btn" disabled={me.role !== 'superadmin'} title={me.role !== 'superadmin' ? 'Hanya superadmin yang bisa masuk ke dashboard customer' : 'Buka dashboard customer untuk membantu'} onClick={() => setSupport(true)}><Icon name="eye" size={18} />Masuk ke dashboard</button>
           <button className="btn" disabled={me.role !== 'superadmin'} title={me.role !== 'superadmin' ? 'Hanya superadmin yang bisa reset password customer' : 'Buat password sementara untuk customer'} onClick={() => setReset(true)}><Icon name="lock" size={18} />Reset password</button>
+          <button className="btn danger" disabled={me.role !== 'superadmin'} title={me.role !== 'superadmin' ? 'Hanya superadmin yang bisa menghapus akun' : 'Hapus akun pemilik beserta semua datanya'} onClick={() => setDel(true)}><Icon name="x" size={18} />Hapus akun</button>
           {canStop ? <button className="btn soft" disabled={busy} onClick={stop}>Hentikan langganan</button> : null}
           <button className="btn primary" onClick={() => setExt(true)}>{d.status === 'active' ? 'Perpanjang manual' : 'Aktifkan manual'}</button>
         </div>
@@ -105,12 +108,16 @@ function Detail({ id, onClose, onChanged }) {
       {ext ? <ActivateModal customer={d} onClose={() => setExt(false)} onDone={() => { q.reload(); onChanged(); }} /> : null}
       {reset ? <ResetPasswordModal customer={{ id, name: d.name, owner: d.owner }} onClose={() => setReset(false)} /> : null}
       {support ? <SupportAccessModal customer={{ id, name: d.name }} onClose={() => setSupport(false)} /> : null}
+      {del ? <DeleteUserModal user={{ id: d.owner_id, name: d.owner, username: d.username, email: d.email }} onClose={() => setDel(false)} onDeleted={() => { onChanged(); refreshPending(); }} onFinished={onClose} /> : null}
       {evSel ? <EventDetail id={evSel} onClose={() => setEvSel(null)} onChanged={() => { evq.reload(); q.reload(); }} /> : null}
     </>
   );
 }
 
+const VIEWS = [['bisnis', 'Bisnis'], ['akun', 'Akun terdaftar'], ['blokir', 'Email diblokir']];
+
 export default function Customer() {
+  const [view, setView] = useState('bisnis');
   const [f, setF] = useState('all');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
@@ -127,7 +134,9 @@ export default function Customer() {
   const [exportErr, setExportErr] = useState('');
 
   return (
-    <Page title="Customer" sub="Semua bisnis yang memakai Convera">
+    <Page title="Customer" sub="Bisnis dan akun yang terdaftar di Convera">
+      <div><Tabs value={view} onChange={(v) => { setView(v); list.reload(); }} items={VIEWS} /></div>
+      {view === 'akun' ? <AccountsPanel /> : view === 'blokir' ? <BannedPanel /> : (<>
       <div className="grid g4">
         <Kpi label="Berlangganan" value={counts?.active ?? '—'} />
         <Kpi label="Trial" value={counts?.trial ?? '—'} />
@@ -167,6 +176,7 @@ export default function Customer() {
           <span className="row"><button className="btn s" disabled={page <= 1} onClick={() => setPage(page - 1)}>Sebelumnya</button><button className="btn s" disabled={page >= pages} onClick={() => setPage(page + 1)}>Berikutnya</button></span>
         </div>
       ) : null}
+      </>)}
       {sel ? <Detail id={sel} onClose={() => setSel(null)} onChanged={list.reload} /> : null}
     </Page>
   );

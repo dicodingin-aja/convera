@@ -28,7 +28,7 @@ type Server struct {
 	Meta   *meta.Client
 	Files  *upload.Store
 	Syncer *ads.Syncer
-	Mailer *mailer.Mailer
+	Mailer otpSender
 
 	limMu    sync.Mutex
 	limiters map[string]*rate.Limiter
@@ -86,9 +86,8 @@ func (s *Server) Router() *gin.Engine {
 	api.POST("/auth/register", s.rateLimitIP(5), s.register)
 	api.POST("/auth/login", s.rateLimitIP(10), s.login)
 
-	// OTP: endpoint publik (tidak butuh sesi penuh) untuk verifikasi dan kirim ulang.
-	// requirePending memastikan cookie sesi ada dan akun berstatus 'pending'.
-	otpGroup := api.Group("/auth/otp", s.requirePendingOrUser(), s.csrf())
+	// OTP pendaftaran: akun belum ada, jadi tanpa sesi. Pendaftar dikenali dari cookie pendaftaran + CSRF.
+	otpGroup := api.Group("/auth/otp", s.rateLimitIP(10), s.csrf())
 	otpGroup.POST("/verify", s.verifyOTP)
 	otpGroup.POST("/resend", s.resendOTP)
 

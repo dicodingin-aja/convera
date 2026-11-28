@@ -19,6 +19,7 @@ import (
 	"net/http/httptest"
 	neturl "net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -124,7 +125,7 @@ func integrationDB(t *testing.T) *pgxpool.Pool {
 	if itErr != nil {
 		t.Fatal(itErr)
 	}
-	if _, err := itPool.Exec(context.Background(), `TRUNCATE users, admins, webhook_inbox CASCADE`); err != nil {
+	if _, err := itPool.Exec(context.Background(), `TRUNCATE users, admins, webhook_inbox, banned_emails, pending_registrations CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	return itPool
@@ -147,6 +148,8 @@ func newIntegrationServer(t *testing.T) (*Server, http.Handler) {
 	}
 	cfg := &config.Config{WebhookBase: "https://api.test/webhook", QRServiceToken: testServiceToken, UploadDir: t.TempDir()}
 	s := New(cfg, db, box)
+	testMail = &mailbox{last: map[string]string{}}
+	s.Mailer = testMail
 	return s, s.Router()
 }
 
@@ -165,7 +168,77 @@ var ipSeq struct {
 	n int
 }
 
-// newCustomer mendaftarkan akun baru. Setiap akun memakai IP berbeda agar tidak terkena rate limit daftar.
+// mailbox menangkap kode OTP yang "dikirim" server uji.
+type mailbox struct {
+	mu   sync.Mutex
+	last map[string]string // alamat -> kode terakhir
+	fail error             // bila diisi, pengiriman gagal
+}
+
+func (m *mailbox) SendOTP(to, _, code string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.fail != nil {
+		return m.fail
+	}
+	m.last[to] = code
+	return nil
+}
+
+func (m *mailbox) code(t *testing.T, to string) string {
+	t.Helper()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.last[to] == "" {
+		t.Fatalf("tidak ada kode OTP untuk %s", to)
+	}
+	return m.last[to]
+}
+
+// testMail dipasang di setiap server uji oleh newIntegrationServer.
+var testMail *mailbox
+
+// captureMail mengembalikan kotak surat server s.
+func captureMail(s *Server) *mailbox { return s.Mailer.(*mailbox) }
+
+// expectOTP memastikan pendaftaran diterima dan menunggu kode.
+func expectOTP(t *testing.T, w *httptest.ResponseRecorder) {
+	t.Helper()
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("minta OTP: %d %s", w.Code, w.Body)
+	}
+}
+
+// verify mengirim kode OTP memakai cookie pendaftaran klien.
+func (c *customer) verify(code string) *httptest.ResponseRecorder {
+	c.t.Helper()
+	return c.call("POST", "/api/v1/auth/otp/verify", "", map[string]any{"code": code})
+}
+
+func countData(t *testing.T, w *httptest.ResponseRecorder) int {
+	t.Helper()
+	var out struct {
+		Data []any `json:"data"`
+	}
+	decode(t, w, &out)
+	return len(out.Data)
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }
+
+// newFakeQR meniru layanan sesi WhatsApp dan mencatat panggilan yang diterima.
+func newFakeQR(t *testing.T, called *[]string) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		*called = append(*called, r.Method+" "+r.URL.Path+" "+r.Header.Get("X-Service-Token"))
+		_, _ = w.Write([]byte(`{"status":"disconnected"}`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+// newCustomer mendaftarkan akun baru (termasuk verifikasi OTP). Setiap akun memakai IP berbeda agar tidak terkena
+// rate limit daftar.
 func newCustomer(t *testing.T, h http.Handler, username string) *customer {
 	t.Helper()
 	ipSeq.Lock()
@@ -177,8 +250,9 @@ func newCustomer(t *testing.T, h http.Handler, username string) *customer {
 		"username": username, "name": "Pemilik " + username, "email": username + "@contoh.test",
 		"phone": "0812" + fmt.Sprintf("%08d", ipSeq.n), "password": "rahasia-123",
 	})
-	if w.Code != http.StatusCreated {
-		t.Fatalf("daftar %s: %d %s", username, w.Code, w.Body)
+	expectOTP(t, w)
+	if w = c.verify(testMail.code(t, username+"@contoh.test")); w.Code != http.StatusCreated {
+		t.Fatalf("verifikasi %s: %d %s", username, w.Code, w.Body)
 	}
 	return c
 }
