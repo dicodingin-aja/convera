@@ -13,6 +13,8 @@ func supportHint(code string) string {
 		return "Lead ini bukan dari iklan Click-to-WhatsApp (tidak ada ctwa_clid). Mode WABA hanya mengirim konversi dari iklan, jadi ini normal dan tidak perlu diperbaiki."
 	case code == "attribution_expired":
 		return "Konversi terjadi lebih dari 7 hari setelah klik iklan sehingga tidak dikirim ke Meta. Tidak bisa dikirim ulang."
+	case code == "event_expired":
+		return "Event lewat batas 7 hari (mis. nilai pembelian tidak diisi tepat waktu) sehingga tidak dikirim ke Meta. Tidak bisa dikirim ulang."
 	case code == "no_connection":
 		return "Pixel/Dataset ID atau access token belum lengkap di halaman Koneksi customer. Minta customer melengkapinya, lalu kirim ulang event ini."
 	case code == "decrypt_failed":

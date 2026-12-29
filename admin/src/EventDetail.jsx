@@ -5,7 +5,7 @@ import { fmtDateTime, rp } from './calc.js';
 import { useAction, useData } from './hooks.js';
 
 export const EVENT_STATUS = {
-  sent: ['Terkirim', 'ink'], failed: ['Gagal', 'accent'], queued: ['Antre', 'soft'], pending_value: ['Menunggu nilai', 'soft'], skipped: ['Dilewati', ''],
+  sent: ['Terkirim', 'ink'], failed: ['Gagal', 'accent'], queued: ['Dalam antrean', 'soft'], pending_value: ['Perlu nilai', 'soft'], skipped: ['Dilewati', ''],
 };
 export const SOURCE = { rule: 'Aturan', manual: 'Manual', api: 'API', test: 'Uji koneksi' };
 export const statusOf = (s) => EVENT_STATUS[s] || [s, ''];

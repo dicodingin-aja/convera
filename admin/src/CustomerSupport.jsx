@@ -5,7 +5,7 @@ import { fmtDateTime, rp } from './calc.js';
 import { useAction, useData } from './hooks.js';
 import { statusOf } from './EventDetail.jsx';
 
-const FILTERS = [['', 'Semua'], ['failed', 'Gagal'], ['queued', 'Antre'], ['pending_value', 'Menunggu nilai'], ['sent', 'Terkirim'], ['skipped', 'Dilewati']];
+const FILTERS = [['', 'Semua'], ['failed', 'Gagal'], ['queued', 'Dalam antrean'], ['pending_value', 'Perlu nilai'], ['sent', 'Terkirim'], ['skipped', 'Dilewati']];
 
 // Semua event satu customer (di dalam detail customer): filter status + halaman. Klik baris membuka detail event.
 export function EventsPanel({ workspaceId, onOpen, onBack }) {

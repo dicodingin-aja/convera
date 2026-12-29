@@ -40,8 +40,22 @@ export function customRange(from, to) {
 
 const LEAD_ST = { new: 'Baru', lead: 'Lead', checkout: 'Checkout', purchase: 'Purchase', lost: 'Hilang' };
 const SRC = { rule: 'Otomatis', manual: 'Manual', api: 'API', test: 'Tes koneksi' };
-export const evStatus = (e) => (e.status === 'sent' ? 'Terkirim' : e.status === 'failed' ? 'Gagal' : e.status === 'skipped' ? 'Kedaluwarsa'
-  : e.status === 'pending_value' ? 'Menunggu' : e.attempts > 0 ? 'Retry' : 'Mengirim');
+const EXPIRED_CODES = ['attribution_expired', 'event_expired'];
+const pastDeadline = (e) => !!e.deadline_at && new Date(e.deadline_at) <= Date.now();
+export const evStatus = (e) => {
+  if (e.status === 'sent') return 'Terkirim';
+  if (e.status === 'failed') return 'Gagal';
+  if (e.status === 'skipped') return EXPIRED_CODES.includes(e.error_code) ? 'Kedaluwarsa' : 'Dilewati';
+  if (pastDeadline(e)) return 'Kedaluwarsa'; // server menandainya berkala; tampilan tidak menunggu
+  if (e.status === 'pending_value') return 'Perlu nilai';
+  return e.attempts > 0 ? 'Retry' : 'Dalam antrean';
+};
+// Sisa waktu mengisi nilai sebelum batas 7 hari; kosong untuk status lain.
+export const evTimeLeft = (e) => {
+  if (e.status !== 'pending_value' || !e.deadline_at || pastDeadline(e)) return '';
+  const h = (new Date(e.deadline_at) - Date.now()) / 36e5;
+  return h >= 24 ? Math.floor(h / 24) + ' hari lagi' : h >= 1 ? Math.floor(h) + ' jam lagi' : '< 1 jam lagi';
+};
 
 const maskUi = (m) => String(m || '').replace('****', '•••');
 const fullPhone = (p) => (p ? '+' + p : '');
@@ -146,7 +160,7 @@ export function buildLive(raw) {
     e.rule_name ? 'Aturan “' + e.rule_name + '”' : e.source === 'api' ? 'Sistem kamu (API)' : 'Tim kamu',
   ]);
   const log = raw.events.map((e, i) => ({
-    i, ev: e.event_name, st: evStatus(e), src: SRC[e.source] || e.source, d: new Date(e.created_at), value: e.value || 0,
+    i, ev: e.event_name, st: evStatus(e), left: evTimeLeft(e), src: SRC[e.source] || e.source, d: new Date(e.created_at), value: e.value || 0,
     clid: e.ctwa_clid || fullPhone(e.phone) || maskUi(e.phone_masked) || '—', id: 'evt_' + String(e.id).slice(0, 8), order: e.event_id || e.id, eid: e.id, raw: e,
   }));
   const eventNames = [...new Set([...eventsForMode(raw.mode), ...raw.rules.map((x) => x.event_name)])];
@@ -181,7 +195,7 @@ export function liveEventDetail(live, le, tab, tf, rp) {
   if (e.status === 'queued' && e.next_retry_at) retry.push(['Terjadwal', '—', 'Percobaan berikutnya ' + tf(new Date(e.next_retry_at))]);
   return {
     id: le.id + ' · ' + le.order,
-    explain: hasErr, exTitle: evStatus(e) === 'Gagal' ? 'Event gagal dikirim ke Meta' : evStatus(e) === 'Kedaluwarsa' ? 'Event tidak dikirim' : 'Perlu diperhatikan',
+    explain: hasErr, exTitle: evStatus(e) === 'Gagal' ? 'Event gagal dikirim ke Meta' : ['Kedaluwarsa', 'Dilewati'].includes(evStatus(e)) ? 'Event tidak dikirim' : 'Perlu diperhatikan',
     // Pesan error dan petunjuk sering berisi hal yang sama; tampilkan sekali saja.
     ...(() => {
       const msg = e.error_message || '', hint = e.hint || '';
@@ -194,9 +208,9 @@ export function liveEventDetail(live, le, tab, tf, rp) {
     facts: [['WAKTU', tf(new Date(e.created_at)) + ' WIB'], ['SUMBER', SRC[e.source] || e.source], ['NILAI', e.value ? rp(e.value) : '—'], ['CTWA_CLID', e.ctwa_clid || '—']].map(([k, v]) => ({ k, v })),
     pre: tab === 'payload' ? (e.request_payload ? pretty(e.request_payload) : 'Belum pernah dikirim ke Meta.') : (e.meta_response ? pretty(e.meta_response) : 'Belum ada respons dari Meta.'),
     retry: retry.map(([t, code, msg], k) => ({ t, code, msg, dot: { width: 10, height: 10, borderRadius: '50%', flex: 'none', marginTop: 4, background: k === retry.length - 1 ? 'var(--accent)' : 'var(--borderStrong)' } })),
-    canResend: e.status === 'failed' && !['attribution_expired', 'not_from_ad'].includes(e.error_code),
+    canResend: e.status === 'failed' && !pastDeadline(e) && ![...EXPIRED_CODES, 'not_from_ad'].includes(e.error_code),
     // Props untuk EventDetail (tab "Detail").
-    detail: { eventName: e.event_name, status: e.status, source: SRC[e.source] || e.source, value: e.value || 0,
+    detail: { eventName: e.event_name, status: e.status === 'pending_value' && pastDeadline(e) ? 'skipped' : e.status, timeLeft: evTimeLeft(e), source: SRC[e.source] || e.source, value: e.value || 0,
       eventTime: new Date(e.event_time || e.created_at), eventId: e.event_id, payload: e.request_payload, response: e.meta_response,
       errorCode: e.error_code, errorMessage: e.error_message },
   };
@@ -316,6 +330,7 @@ export const liveApi = {
   eventDetail: (slug, id) => requestJson('/api/v1/events/' + id, { workspace: slug }).then((r) => r.data),
   convert: (slug, leadId, eventName, value) => requestJson(`/api/v1/leads/${leadId}/conversions`, { method: 'POST', workspace: slug,
     body: JSON.stringify({ event_name: eventName, ...(value ? { value } : {}) }) }).then((r) => r.data),
+  setValue: (slug, id, value) => requestJson(`/api/v1/events/${id}/value`, { method: 'PUT', workspace: slug, body: JSON.stringify({ value }) }),
   retry: (slug, id) => requestJson(`/api/v1/events/${id}/retry`, { method: 'POST', workspace: slug }),
   bulkStatus: (slug, ids, status) => requestJson('/api/v1/leads/bulk-status', { method: 'POST', workspace: slug, body: JSON.stringify({ ids, status }) }),
   saveRule: (slug, rule) => {

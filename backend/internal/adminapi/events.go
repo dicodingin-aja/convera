@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dicodingin-aja/convera/backend/internal/core"
 	"github.com/dicodingin-aja/convera/backend/internal/httpx"
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
@@ -155,9 +156,11 @@ func (s *Server) retryEvent(c *gin.Context) {
 	defer tx.Rollback(c)
 	var ws string
 	err = tx.QueryRow(c, `UPDATE events SET status = 'queued', attempts = 0, next_retry_at = now(), error_code = NULL, error_message = NULL
-		WHERE id::text = $1 AND status = 'failed' AND source <> 'test' RETURNING workspace_id::text`, c.Param("id")).Scan(&ws)
+		WHERE id::text = $1 AND status = 'failed' AND source <> 'test'
+		  AND EXISTS (SELECT 1 FROM events e LEFT JOIN leads l ON l.id = e.lead_id WHERE e.id = events.id AND `+core.EventDeadlineSQL+` > now())
+		RETURNING workspace_id::text`, c.Param("id")).Scan(&ws)
 	if errors.Is(err, pgx.ErrNoRows) {
-		httpx.Fail(c, http.StatusConflict, "not_retryable", "Hanya event berstatus gagal yang bisa dikirim ulang.")
+		httpx.Fail(c, http.StatusConflict, "not_retryable", "Hanya event gagal yang belum lewat 7 hari yang bisa dikirim ulang.")
 		return
 	} else if err != nil {
 		httpx.ServerError(c, err)

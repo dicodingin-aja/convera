@@ -12,6 +12,8 @@ func customerHint(code string) string {
 		return "Chat ini tidak berasal dari iklan Click-to-WhatsApp, jadi Meta tidak bisa mengaitkannya ke iklan. Tidak ada yang perlu diperbaiki."
 	case code == "attribution_expired":
 		return "Meta hanya menerima konversi maksimal 7 hari setelah klik iklan. Event ini tidak bisa dikirim ulang. Tandai Purchase lebih cepat agar tidak terlewat."
+	case code == "event_expired":
+		return "Event sudah lewat batas 7 hari, jadi Meta tidak menerimanya lagi. Tidak bisa dikirim ulang. Isi nilai pembelian lebih cepat agar tidak terlewat."
 	case code == "no_connection":
 		return "Pixel/Dataset ID atau access token belum lengkap. Lengkapi di halaman Koneksi, lalu klik Kirim ulang."
 	case code == "decrypt_failed":

@@ -135,7 +135,7 @@ class Component extends DCLogic {
     const clidOf = (i) => 'AR' + Array.from({ length: 22 }, (_, k) => CH[(i * 31 + k * 17 + k * k * 7) % CH.length]).join('');
     const sha = (i) => Array.from({ length: 64 }, (_, k) => HEX[(i * 13 + k * 7 + k * k) % 16]).join('');
     const SRCB = { display: 'inline-flex', alignItems: 'center', justifySelf: 'start', height: 24, padding: '0 8px', borderRadius: 6, background: 'var(--surface)', color: 'var(--text)', fontFamily: "'Poppins',monospace", fontSize: 11, fontWeight: 400 };
-    const EVP = { Mengirim: 'warn', Terkirim: 'ok', Gagal: 'err', Duplikat: 'neutral', Retry: 'warn', Kedaluwarsa: 'neutral', Menunggu: 'warn' };
+    const EVP = { Mengirim: 'warn', Terkirim: 'ok', Gagal: 'err', Duplikat: 'neutral', Retry: 'warn', Kedaluwarsa: 'neutral', Menunggu: 'warn', 'Perlu nilai': 'warn', 'Dalam antrean': 'plain', Dilewati: 'neutral' };
     const dotC = (k) => k === 'ok' ? (sem ? 'var(--okFg)' : 'var(--text)') : k === 'err' ? 'var(--errDotStrong)' : 'var(--accentText)';
     const disc = s.disc || {}; const metaOn = !disc.meta, waOn = liveWaConnected(liveHealth, !!s.waOn && !disc.wa), adOn = LV ? !!(LV.perf && LV.perf.connected) : !disc.ad && s.ws !== 1;
     const tokenDays = s.tokenDays ?? 5;
@@ -359,15 +359,15 @@ class Component extends DCLogic {
     const ST = ['Terkirim', 'Terkirim', 'Terkirim', 'Duplikat', 'Terkirim', 'Retry', 'Terkirim', 'Gagal', 'Terkirim', 'Kedaluwarsa', 'Terkirim', 'Terkirim'];
     const EV = ['Purchase', 'LeadSubmitted', 'InitiateCheckout', 'Purchase', 'AddToCart', 'ViewContent', 'LeadSubmitted', 'Purchase'];
     const SRC = ['API', 'Manual', 'Otomatis', 'API', 'API', 'Otomatis', 'Manual'];
-    const CODE = { Terkirim: '200', Gagal: '400', Retry: '429', Duplikat: '—', Kedaluwarsa: '400', Menunggu: '—', Mengirim: '—' };
+    const CODE = { Terkirim: '200', Gagal: '400', Retry: '429', Duplikat: '—', Kedaluwarsa: '400', Menunggu: '—', Mengirim: '—', 'Perlu nilai': '—', 'Dalam antrean': '—', Dilewati: '—' };
     const lgov = s.lgOv || {};
     const LOG = LV ? LV.log : Array.from({ length: 28 }, (_, i) => { const ev = EV[i % 8]; return { i, ev, st: lgov[i] || ST[i % 12], src: SRC[i % 7], d: new Date(+NOW - (i * 47 + 5) * 60e3), value: ['Purchase', 'InitiateCheckout', 'AddToCart'].includes(ev) ? [450000, 1250000, 89000, 215000, 350000, 64000, 180000][i % 7] : 0, clid: clidOf(i + 40), id: 'evt_' + (90412 - i), order: 'order-' + (10482 - i) }; });
     const lgSt = s.lgSt || 'Semua', lgSrc = s.lgSrc || 'Semua';
     const lgRows = LOG.filter((r) => (lgSt === 'Semua' || r.st === lgSt) && (lgSrc === 'Semua' || r.src === lgSrc));
     const lg = {
-      stChips: (LV ? ['Semua', 'Terkirim', 'Gagal', 'Retry', 'Menunggu', 'Kedaluwarsa'] : ['Semua', 'Terkirim', 'Gagal', 'Retry', 'Duplikat', 'Kedaluwarsa']).map((x) => ({ label: x, pick: () => set({ lgSt: x }), style: { ...chip(lgSt === x), height: 30, fontSize: 12 } })),
+      stChips: (LV ? ['Semua', 'Terkirim', 'Gagal', 'Retry', 'Dalam antrean', 'Perlu nilai', 'Kedaluwarsa', 'Dilewati'] : ['Semua', 'Terkirim', 'Gagal', 'Retry', 'Duplikat', 'Kedaluwarsa']).map((x) => ({ label: x, pick: () => set({ lgSt: x }), style: { ...chip(lgSt === x), height: 30, fontSize: 12 } })),
       srcChips: ['Semua', 'API', 'Manual', 'Otomatis'].map((x) => ({ label: x, pick: () => set({ lgSrc: x }), style: { ...chip(lgSrc === x), height: 30, fontSize: 12 } })),
-      rows: lgRows.map((r) => ({ time: tfmt(r.d), ev: r.ev, src: r.src, ss: SRCB, value: r.value ? rp(r.value) : '—', clidShort: !r.clid || r.clid === '—' ? '—' : r.clid.length > 14 ? r.clid.slice(0, 14) + '…' : r.clid, st: r.st, pill: pill(EVP[r.st], EVP[r.st] === 'neutral' && r.st === 'Kedaluwarsa' ? { textDecoration: 'line-through' } : {}), code: CODE[r.st], open: () => set({ lgOpen: r.i + 1, lgTab: 'detail' }), copyIcon: s.copied === 'c' + r.i ? ic.check : ic.copy, copy: !r.clid || r.clid === '—' ? null : (e) => { e.stopPropagation(); copy(r.clid, 'c' + r.i); } })),
+      rows: lgRows.map((r) => ({ time: tfmt(r.d), ev: r.ev, src: r.src, ss: SRCB, value: r.value ? rp(r.value) : '—', clidShort: !r.clid || r.clid === '—' ? '—' : r.clid.length > 14 ? r.clid.slice(0, 14) + '…' : r.clid, st: r.left ? r.st + ' · ' + r.left : r.st, pill: pill(EVP[r.st], EVP[r.st] === 'neutral' && r.st === 'Kedaluwarsa' ? { textDecoration: 'line-through' } : {}), code: CODE[r.st], open: () => set({ lgOpen: r.i + 1, lgTab: 'detail' }), copyIcon: s.copied === 'c' + r.i ? ic.check : ic.copy, copy: !r.clid || r.clid === '—' ? null : (e) => { e.stopPropagation(); copy(r.clid, 'c' + r.i); } })),
       count: lgRows.length + ' dari ' + LOG.length + (LV ? ' event terbaru' : ' event · 24 jam terakhir'),
     };
     const le = s.lgOpen ? LOG[s.lgOpen - 1] : null;
@@ -380,7 +380,7 @@ class Component extends DCLogic {
       const t0 = String(le.d.getHours()).padStart(2, '0') + ':' + String(le.d.getMinutes()).padStart(2, '0');
       const RET = { Terkirim: [[t0 + ':04', '200', 'Diterima Meta · events_received: 1']], Duplikat: [[t0 + ':02', '—', 'Dilewati: event_id ' + le.order + ' sudah terkirim']], Retry: [[t0 + ':03', '429', 'Rate limit dari Meta'], [t0 + ':33', '429', 'Rate limit dari Meta'], ['Terjadwal', '—', 'Percobaan 3/5 dalam 2 menit']], Gagal: [[t0 + ':03', '400', 'Invalid parameter: user_data.ph'], [t0 + ':35', '400', 'Invalid parameter: user_data.ph'], [t0 + ':58', '400', 'Dihentikan: error permanen']], Kedaluwarsa: [[t0 + ':02', '400', 'event_time lebih dari 7 hari']] }[le.st] || [];
       const tab = s.lgTab === 'riwayat' ? 'riwayat' : 'detail';
-      lgd = { open: true, close: () => set({ lgOpen: null }), id: le.id + ' · ' + le.order, ev: le.ev, st: le.st, pill: pill(EVP[le.st]),
+      lgd = { open: true, close: () => set({ lgOpen: null }), id: le.id + ' · ' + le.order, ev: le.ev, st: le.left ? le.st + ' · ' + le.left : le.st, pill: pill(EVP[le.st]),
         tabs: [['detail', 'Detail'], ['riwayat', 'Riwayat']].map(([k, label]) => ({ label, pick: () => set({ lgTab: k }), style: { fontFamily: 'inherit', height: 38, padding: 0, border: 'none', borderBottom: tab === k ? '2px solid var(--accent)' : '2px solid transparent', background: 'transparent', color: tab === k ? 'var(--text)' : 'var(--muted)', fontSize: 14, fontWeight: tab === k ? 500 : 400, cursor: 'pointer', whiteSpace: 'nowrap' } })),
         explain: !!EX, exTitle: EX ? EX[0] : '', exBody: EX ? EX[1] : '', tips: EX ? EX[2] : [],
         facts: [], tPre: false, tRetry: tab === 'riwayat',
@@ -403,7 +403,7 @@ class Component extends DCLogic {
         const tabL = s.lgTab === 'riwayat' ? 'riwayat' : 'detail';
         const ld = liveEventDetail(LV, le, tabL, tfmt, rp);
         lgd = { ...lgd, ...ld, facts: [], tPre: tabL === 'detail' && !ld.detail, pre: 'Memuat…', tRetry: tabL === 'riwayat',
-          detailNode: tabL === 'detail' && ld.detail ? React.createElement(EventDetail, { ...ld.detail, fmtTime: tfmt, rp }) : null,
+          detailNode: tabL === 'detail' && ld.detail ? React.createElement(EventDetail, { ...ld.detail, key: le.eid, onSetValue: (v) => this.__host.liveSetValue(le.eid, v), fmtTime: tfmt, rp }) : null,
           resend: async () => { set({ lgOpen: null }); const r = await this.__host.liveRetry(le.eid); say(r.ok ? 'Event dikirim ulang' : 'Event gagal dikirim ulang', r.message); } };
       }
     }

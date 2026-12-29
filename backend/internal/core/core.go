@@ -126,6 +126,7 @@ type Outcome struct {
 //   - pending_value: menunggu nilai diisi di dashboard
 //   - failed (not_from_ad): mode WABA tanpa ctwa_clid
 //   - skipped (attribution_expired): mode WABA di luar 7 hari sejak klik
+//   - skipped (event_expired): event_time sudah lebih tua dari 7 hari
 //
 // Event yang sama dua kali (event_id sama) tidak dibuat ulang: hasilnya Duplicate=true.
 func CreateConversion(ctx context.Context, db DBTX, p Params) (*Outcome, error) {
@@ -178,6 +179,8 @@ func CreateConversion(ctx context.Context, db DBTX, p Params) (*Outcome, error) 
 		status, code, msg = "failed", "not_from_ad", "Bukan dari iklan: lead tidak punya ctwa_clid, tidak dikirim ke Meta."
 	case mode == meta.ModeWABA && expires != nil && now.After(*expires):
 		status, code, msg = "skipped", "attribution_expired", "Di luar jendela atribusi 7 hari sejak klik iklan, tidak dikirim."
+	case now.Sub(evTime) >= EventMaxAge:
+		status, code, msg = "skipped", "event_expired", "Sudah lewat batas 7 hari, tidak dikirim ke Meta."
 	case p.NeedValue:
 		status = "pending_value"
 	}

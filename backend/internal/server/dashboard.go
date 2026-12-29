@@ -249,8 +249,9 @@ func (s *Server) getLead(c *gin.Context) {
 		fail(c, http.StatusNotFound, "lead_not_found", "Lead tidak ditemukan.")
 		return
 	}
-	events, err := query(c, s.DB, `SELECT id::text, event_name, status, source, value::float8 AS value, currency, event_time, sent_at, error_message
-		FROM events WHERE lead_id::text = $1 AND workspace_id = $2 ORDER BY created_at DESC LIMIT 50`, c.Param("id"), wsID(c))
+	events, err := query(c, s.DB, `SELECT e.id::text AS id, e.event_name, e.status, e.source, e.value::float8 AS value, e.currency, e.event_time, e.sent_at,
+		e.error_code, e.error_message, `+core.EventDeadlineSQL+` AS deadline_at
+		FROM events e LEFT JOIN leads l ON l.id = e.lead_id WHERE e.lead_id::text = $1 AND e.workspace_id = $2 ORDER BY e.created_at DESC LIMIT 50`, c.Param("id"), wsID(c))
 	if err != nil {
 		serverError(c, err)
 		return
@@ -306,7 +307,8 @@ func (s *Server) manualConversion(c *gin.Context) {
 const eventCols = `e.id::text AS id, e.event_name, e.status, e.source, e.mode, e.value::float8 AS value, e.currency,
   e.event_time, e.sent_at, e.attempts, e.next_retry_at, e.error_code, e.error_message, e.fbtrace_id, e.created_at,
   e.lead_id::text AS lead_id, l.phone, CASE WHEN l.phone IS NULL THEN NULL ELSE left(l.phone,4) || '****' || right(l.phone,4) END AS phone_masked,
-  COALESCE(l.name, l.push_name) AS lead_name, r.name AS rule_name, e.event_id, l.ctwa_clid`
+  COALESCE(l.name, l.push_name) AS lead_name, r.name AS rule_name, e.event_id, l.ctwa_clid,
+  ` + core.EventDeadlineSQL + ` AS deadline_at`
 
 // eventsWhere membangun filter Event Log (status, jenis event, rentang tanggal). /conversions tanpa event uji.
 func (s *Server) eventsWhere(c *gin.Context) (*where, bool) {
@@ -379,13 +381,14 @@ func (s *Server) getEvent(c *gin.Context) {
 // retryEvent mengantrekan ulang event berstatus 'failed' saja.
 func (s *Server) retryEvent(c *gin.Context) {
 	tag, err := s.DB.Exec(c, `UPDATE events SET status='queued', attempts=0, next_retry_at=now(), error_code=NULL, error_message=NULL
-		WHERE id::text=$1 AND workspace_id=$2 AND status='failed' AND source <> 'test'`, c.Param("id"), wsID(c))
+		WHERE id::text=$1 AND workspace_id=$2 AND status='failed' AND source <> 'test'
+		  AND EXISTS (SELECT 1 FROM events e LEFT JOIN leads l ON l.id = e.lead_id WHERE e.id = events.id AND `+core.EventDeadlineSQL+` > now())`, c.Param("id"), wsID(c))
 	if err != nil {
 		serverError(c, err)
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		fail(c, http.StatusConflict, "not_retryable", "Hanya event berstatus gagal yang bisa dikirim ulang.")
+		fail(c, http.StatusConflict, "not_retryable", "Hanya event gagal yang belum lewat 7 hari yang bisa dikirim ulang.")
 		return
 	}
 	ok(c, gin.H{"status": "queued"})
@@ -400,6 +403,10 @@ func (s *Server) setEventValue(c *gin.Context) {
 		fail(c, http.StatusUnprocessableEntity, "validation_error", "value wajib angka > 0.")
 		return
 	}
+	if _, err := core.ExpireEvents(c, s.DB); err != nil {
+		serverError(c, err)
+		return
+	}
 	tag, err := s.DB.Exec(c, `UPDATE events SET value=$3, status='queued', next_retry_at=now()
 		WHERE id::text=$1 AND workspace_id=$2 AND status='pending_value'`, c.Param("id"), wsID(c), in.Value)
 	if err != nil {
@@ -407,7 +414,7 @@ func (s *Server) setEventValue(c *gin.Context) {
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		fail(c, http.StatusConflict, "not_pending_value", "Event ini tidak sedang menunggu nilai.")
+		fail(c, http.StatusConflict, "not_pending_value", "Event ini tidak sedang menunggu nilai (mungkin sudah lewat 7 hari).")
 		return
 	}
 	ok(c, gin.H{"status": "queued"})

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 
 // Isi tab "Detail" di panel Log Event: data yang dikirim ke Meta dalam bahasa biasa, jawaban Meta satu kalimat,
 // dan JSON asli disembunyikan di "Lihat data teknis" (untuk cek masalah bersama tim support).
@@ -33,8 +33,8 @@ function metaAnswer({ status, response, errorCode, errorMessage }) {
   if (r && r.skipped) return { tone: 'muted', text: 'Dilewati · event yang sama sudah pernah dikirim' };
   const m = /^meta_(\d+)$/.exec(errorCode || '');
   if (m) return { tone: 'err', text: `Ditolak · ${META_CODE[m[1]] || 'error dari Meta'} (kode ${m[1]})` };
-  if (status === 'queued') return { tone: 'muted', text: 'Belum dikirim · masih dalam antrean' };
-  if (status === 'pending_value') return { tone: 'muted', text: 'Belum dikirim · menunggu nilai pembelian diisi' };
+  if (status === 'queued') return { tone: 'muted', text: 'Belum dikirim · dalam antrean' };
+  if (status === 'pending_value') return { tone: 'muted', text: 'Belum dikirim · perlu nilai pembelian' };
   if (status === 'skipped' || status === 'Kedaluwarsa') return { tone: 'muted', text: 'Tidak dikirim' + (errorMessage ? ' · ' + errorMessage : '') };
   if (status === 'failed' || status === 'Gagal') return { tone: 'err', text: 'Gagal dikirim' + (errorMessage ? ' · ' + errorMessage : '') };
   return { tone: 'muted', text: 'Belum ada jawaban dari Meta' };
@@ -46,9 +46,33 @@ const caps = { fontSize: 11, fontWeight: 500, letterSpacing: '0.08em', color: 'v
 const mono = { margin: 0, padding: '14px 16px', borderRadius: 10, background: '#1d1c1a', color: '#e9e4dc', fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace", fontSize: 12, lineHeight: 1.6, whiteSpace: 'pre', overflowX: 'auto' };
 const toneColor = { ok: 'var(--okFg)', err: 'var(--errFg)', muted: 'var(--text)' };
 
+// Isi nilai untuk event "Perlu nilai"; setelah disimpan event masuk antrean kirim.
+function ValueForm({ timeLeft, onSave }) {
+  const [amount, setAmount] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true); setError('');
+    const r = await onSave(Number(amount));
+    if (!r.ok) { setError(r.message); setBusy(false); }
+  };
+  return (
+    <form onSubmit={submit} style={{ ...box, gap: 10, padding: 16 }}>
+      <b style={{ fontSize: 14 }}>Perlu nilai{timeLeft ? ' · ' + timeLeft : ''}</b>
+      <span style={{ fontSize: 13, color: 'var(--muted)' }}>Isi nilai pembelian supaya event dikirim ke Meta. Lewat 7 hari, event kedaluwarsa.</span>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <input aria-label="Nilai pembelian (Rp)" inputMode="numeric" placeholder="Nilai (Rp)" value={amount ? Number(amount).toLocaleString('id-ID') : ''} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} style={{ flex: 1, minWidth: 0, height: 40, padding: '0 12px', border: 'none', borderRadius: 10, background: 'var(--surface)', color: 'var(--text)', fontFamily: 'inherit', fontSize: 14 }} />
+        <button type="submit" disabled={busy || !Number(amount)} style={{ height: 40, padding: '0 16px', border: 'none', borderRadius: 10, background: 'var(--accent)', color: '#fff', fontFamily: 'inherit', fontSize: 14, fontWeight: 600, cursor: busy || !Number(amount) ? 'not-allowed' : 'pointer', opacity: busy || !Number(amount) ? 0.45 : 1 }}>{busy ? 'Menyimpan…' : 'Kirim'}</button>
+      </div>
+      {error ? <span role="alert" style={{ fontSize: 13, color: 'var(--errFg)' }}>{error}</span> : null}
+    </form>
+  );
+}
+
 // props: eventName, status, source, value, eventTime (Date), eventId, payload, response, errorCode, errorMessage, fmtTime, rp
 export default function EventDetail(props) {
-  const { eventName, status, source, value, eventTime, eventId, payload, response, errorCode, errorMessage, fmtTime, rp } = props;
+  const { eventName, status, source, value, eventTime, eventId, payload, response, errorCode, errorMessage, fmtTime, rp, timeLeft, onSetValue } = props;
   const p = firstEvent(parse(payload));
   const ud = (p && p.user_data) || {};
   const cd = (p && p.custom_data) || {};
@@ -70,6 +94,7 @@ export default function EventDetail(props) {
   const resp = parse(response);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      {status === 'pending_value' && onSetValue ? <ValueForm timeLeft={timeLeft} onSave={onSetValue} /> : null}
       <section>
         <h3 style={caps}>{p ? 'Data yang dikirim ke Meta' : 'Data event'}</h3>
         <div style={box}>

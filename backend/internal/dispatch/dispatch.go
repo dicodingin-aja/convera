@@ -64,6 +64,10 @@ func (d *Dispatcher) RunOnce(ctx context.Context) (int, error) {
 	if lease <= 0 {
 		lease = 5 * time.Minute
 	}
+	// Event yang sudah lewat 7 hari disingkirkan dulu: Meta menolaknya, jadi tidak boleh ikut diambil.
+	if _, err := core.ExpireEvents(ctx, d.DB); err != nil {
+		return 0, err
+	}
 	// Pinjam event: geser next_retry_at agar worker lain tidak mengambilnya sementara kita mengirim.
 	rows, err := d.DB.Query(ctx, `
 UPDATE events SET next_retry_at = now() + make_interval(secs => $2)

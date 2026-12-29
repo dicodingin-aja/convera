@@ -14,6 +14,7 @@ import { appConfig } from './services/config.js';
 import PaymentModal from './PaymentModal.jsx';
 import AdSlotsPanel from './AdSlotsPanel.jsx';
 import LoginPage from './LoginPage.jsx';
+import { SubscriptionNotice, SubscriptionPopup, expiredKind } from './SubscriptionExpired.jsx';
 import { getSession, logout, initials, clearLocalSession } from './services/auth.js';
 import { getSub, subInfo, activate } from './plans.js';
 import KoneksiSettings, { CONN_DEFAULT } from './KoneksiSettings.jsx';
@@ -181,6 +182,19 @@ export default class App extends React.Component {
     try {
       const next = await fetchLive(slug, range, customFrom, customTo);
       if (slug !== this._activeWsSlug || range !== this.rangeIdx() || customFrom !== (this.logic.state.customFrom || '') || customTo !== (this.logic.state.customTo || '')) return; // sudah pindah workspace/rentang
+      const cur = this.state.live;
+      if (cur && this._liveSlug === slug) {
+        // Pertahankan detail yang sedang dibuka (diambil ulang di fetchOpenDetails) dan tetap pada event yang sama.
+        Object.assign(next.leadDetail, cur.leadDetail);
+        Object.assign(next.eventDetail, cur.eventDetail);
+        this._ldOpen = this._evOpen = null;
+        const open = this.logic.state.lgOpen;
+        if (open && cur.log[open - 1]) {
+          const i = next.log.findIndex((x) => x.eid === cur.log[open - 1].eid);
+          this.logic.state = { ...this.logic.state, lgOpen: i >= 0 ? i + 1 : null };
+        }
+      }
+      this._liveSlug = slug;
       this.setState({ live: next });
     } catch { /* pertahankan data sebelumnya; 401 ditangani oleh handleUnauthorized */ }
   };
@@ -223,12 +237,13 @@ export default class App extends React.Component {
     try {
       const r = await liveApi.convert(slug, leadId, ev, value);
       await this.refreshLive();
-      const msg = { queued: 'Segera dikirim ke Meta.', pending_value: 'Menunggu nilai pembelian diisi.', failed: r.reason || 'Tidak bisa dikirim ke Meta.', skipped: r.reason || 'Tidak dikirim.', duplicate: 'Event ini sudah pernah tercatat.' }[r.duplicate ? 'duplicate' : r.status] || '';
+      const msg = { queued: 'Segera dikirim ke Meta.', pending_value: 'Perlu nilai: isi nilai pembelian di Log Event sebelum lewat 7 hari.', failed: r.reason || 'Tidak bisa dikirim ke Meta.', skipped: r.reason || 'Tidak dikirim.', duplicate: 'Event ini sudah pernah tercatat.' }[r.duplicate ? 'duplicate' : r.status] || '';
       return { ok: !r.duplicate && ['queued', 'pending_value'].includes(r.status), queued: r.status === 'queued', message: msg };
     } catch (e) { return { ok: false, message: e.message || 'Terjadi kesalahan' }; }
   };
   liveBulkStatus = (ids, status) => this.liveAction(() => liveApi.bulkStatus(this._activeWsSlug, ids, status));
   liveRetry = (eventId) => { this.state.live && delete this.state.live.eventDetail[eventId]; return this.liveAction(() => liveApi.retry(this._activeWsSlug, eventId), () => 'Masuk antrean pengiriman'); };
+  liveSetValue = (eventId, value) => this.liveAction(() => liveApi.setValue(this._activeWsSlug, eventId, value), () => 'Nilai tersimpan, masuk antrean pengiriman');
   liveSaveRule = (rule) => this.liveAction(() => liveApi.saveRule(this._activeWsSlug, rule));
   liveErasePhone = async (phone) => {
     try {
@@ -273,7 +288,7 @@ export default class App extends React.Component {
     this.checkIdle(); // tab dibuka lagi setelah >30 menit tanpa aktivitas: langsung keluar
     this._lastTouch = 0; this.touchActivity();
     this.loadWorkspaces();
-    this._liveTimer = setInterval(() => { if (document.visibilityState === 'visible') { this.refreshLive(); this.refreshNotifs(); this.refreshMaint(); } }, 30000);
+    this._liveTimer = setInterval(() => { if (document.visibilityState === 'visible') { this.refreshLive(); this.refreshNotifs(); this.refreshMaint(); this.loadRealSub(); } }, 30000);
   }
   componentDidUpdate() {
     if (appConfig.backendEnabled && this.state.session && this.state.workspaces && this._activeWsSlug) {
@@ -317,6 +332,7 @@ export default class App extends React.Component {
     vals.subStatus = activeInfo.label;
     vals.subBtn = activeInfo.btn;
     const rs = this.state.realSub;
+    let expired = null;
     if (appConfig.backendEnabled && rs && rs.name === activeWs.name) {
       const d = (x) => new Date(x).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
       const left = (x) => Math.max(0, Math.ceil((new Date(x) - Date.now()) / 864e5));
@@ -331,6 +347,10 @@ export default class App extends React.Component {
         (rs.status === 'pending' && !future(rs.trial_until) && !future(rs.current_period_end)) ||
         (rs.status === 'trial' && left(rs.trial_until) === 0);
       vals.subExpired = isExpired;
+      if (isExpired) {
+        expired = { kind: expiredKind(rs), workspace: activeWs.name, slug: activeWs.slug };
+        vals.subNoticeNode = <SubscriptionNotice {...expired} onRenew={() => this.openPlans(st.ws)} />;
+      }
       // Redirect ke overview jika halaman saat ini terkunci
       if (isExpired && st.page !== 'overview') {
         this.__setLogicState({ page: 'overview' });
@@ -405,6 +425,7 @@ export default class App extends React.Component {
         {banner}
         {maint}
         <Template v={vals} />
+        {expired && !modal ? <SubscriptionPopup key={expired.slug + expired.kind} themeStyle={vals.rootStyle} {...expired} onRenew={() => this.openPlans(st.ws)} /> : null}
         {modal}
       </div>
     );

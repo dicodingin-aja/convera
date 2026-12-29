@@ -5,6 +5,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/dicodingin-aja/convera/backend/internal/core"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -26,7 +27,7 @@ FROM done JOIN workspaces w ON w.id = done.workspace_id`)
 	return tag.RowsAffected(), err
 }
 
-// RunExpiry menjalankan ExpireSubscriptions tiap interval sampai ctx dibatalkan.
+// RunExpiry menjalankan ExpireSubscriptions dan core.ExpireEvents tiap interval sampai ctx dibatalkan.
 func RunExpiry(ctx context.Context, db *pgxpool.Pool, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
@@ -35,6 +36,11 @@ func RunExpiry(ctx context.Context, db *pgxpool.Pool, every time.Duration) {
 			log.Printf("expire: %v", err)
 		} else if n > 0 {
 			log.Printf("expire: %d langganan berakhir", n)
+		}
+		if n, err := core.ExpireEvents(ctx, db); err != nil && ctx.Err() == nil {
+			log.Printf("expire events: %v", err)
+		} else if n > 0 {
+			log.Printf("expire: %d event lewat 7 hari", n)
 		}
 		select {
 		case <-ctx.Done():
